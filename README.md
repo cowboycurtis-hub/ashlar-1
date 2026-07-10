@@ -12,8 +12,12 @@ We’re building a different approach.
 
 ```
 ├── client/              # React frontend
-│   ├── src/
+    ├── src/
+        ├── components/
+            ├── Footer.tsx
+            ├── Nav.tsx
 │   │   ├── App.tsx
+    ├── App.css
 │   │   ├── main.tsx
 │   │   └── index.css
 │   ├── public/
@@ -21,6 +25,7 @@ We’re building a different approach.
 │   └── package.json
 ├── server/              # Node.js Express backend
 │   ├── src/
+        ├── init-db.ts
 │   │   ├── server.ts
 │   │   └── db.ts
 │   ├── tsconfig.json
