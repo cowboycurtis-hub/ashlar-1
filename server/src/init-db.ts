@@ -1,68 +1,75 @@
 import dotenv from 'dotenv'
-import mysql from 'mysql2/promise'
+import { Client, Pool } from 'pg'
+import { ensureProductsTable } from './db.js'
 
 dotenv.config()
 
 const host = process.env.DB_HOST || 'localhost'
-const user = process.env.DB_USER || 'root'
+const user = process.env.DB_USER || 'postgres'
 const password = process.env.DB_PASSWORD || ''
-const port = parseInt(process.env.DB_PORT || '3306')
+const port = Number.parseInt(process.env.DB_PORT || '5432', 10)
 const database = process.env.DB_NAME || 'ashlar_db'
 
-async function createDatabase() {
-  const connection = await mysql.createConnection({
+async function createDatabase(): Promise<void> {
+  const client = new Client({
     host,
     user,
     password,
     port,
-    multipleStatements: true
+    database: 'postgres'
   })
 
-  await connection.query(`CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`)
-  console.log(`Database created or already exists: ${database}`)
-  await connection.end()
+  await client.connect()
+  try {
+    const result = await client.query(
+      'SELECT 1 FROM pg_database WHERE datname = $1',
+      [database]
+    )
+
+    if (result.rows.length === 0) {
+      const quotedDatabase = `"${database.replace(/"/g, '""')}"`
+      await client.query(`CREATE DATABASE ${quotedDatabase}`)
+    }
+
+    console.log(`Database created or already exists: ${database}`)
+  } finally {
+    await client.end()
+  }
 }
 
-async function createTables() {
-  const pool = mysql.createPool({
+async function createTables(): Promise<void> {
+  const pool = new Pool({
     host,
     user,
     password,
     database,
     port,
-    waitForConnections: true,
-    connectionLimit: 5,
-    queueLimit: 0
+    max: 5
   })
 
-  const connection = await pool.getConnection()
+  try {
+    const connection = await pool.connect()
+    try {
+      await ensureProductsTable(connection)
+    } finally {
+      connection.release()
+    }
 
-  await connection.execute(`
-    CREATE TABLE IF NOT EXISTS products (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      name VARCHAR(255) NOT NULL,
-      description TEXT NOT NULL,
-      teamName VARCHAR(255) NOT NULL,
-      createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-  `)
-
-  console.log('Table created or already exists: products')
-  connection.release()
-  await pool.end()
+    console.log('Table created or already exists: products')
+  } finally {
+    await pool.end()
+  }
 }
 
-async function run() {
+async function run(): Promise<void> {
   try {
     await createDatabase()
     await createTables()
     console.log('Database initialization complete.')
-    process.exit(0)
   } catch (error) {
     console.error('Database initialization failed:', error)
-    process.exit(1)
+    process.exitCode = 1
   }
 }
 
-run()
+void run()

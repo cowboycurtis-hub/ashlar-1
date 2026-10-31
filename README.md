@@ -37,7 +37,7 @@ We’re building a different approach.
 
 - Node.js 18.x or higher
 - npm 9.x or higher
-- MySQL 8.0 or higher
+- PostgreSQL 12 or higher
 
 ## Installation
 
@@ -53,13 +53,6 @@ npm run install:all
 
 ## Configuration
 
-### Database Setup
-
-Create a MySQL database:
-```sql
-CREATE DATABASE ashlar_db;
-```
-
 ### Environment Variables
 
 Update `.env` files in both `client/` and `server/` directories:
@@ -67,10 +60,10 @@ Update `.env` files in both `client/` and `server/` directories:
 **server/.env**:
 ```
 DB_HOST=localhost
-DB_USER=root
+DB_USER=postgres
 DB_PASSWORD=your_password
 DB_NAME=ashlar_db
-DB_PORT=3306
+DB_PORT=5432
 PORT=3000
 ```
 
@@ -78,6 +71,13 @@ PORT=3000
 ```
 REACT_APP_API_URL=http://localhost:3000/api
 ```
+
+Initialize the PostgreSQL database and tables:
+```bash
+npm --prefix server run init-db
+```
+
+The configured PostgreSQL user must have permission to create databases.
 
 ## Development
 
@@ -108,7 +108,7 @@ npm run build
 
 - **Frontend**: React 18, TypeScript, Vite
 - **Backend**: Express, TypeScript, Node.js
-- **Database**: MySQL 8.0
+- **Database**: PostgreSQL
 - **Tools**: npm workspaces, Concurrently
 
 ## License

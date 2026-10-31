@@ -2,7 +2,8 @@ import express, { Request, Response } from 'express'
 import cors from 'cors'
 import bodyParser from 'body-parser'
 import dotenv from 'dotenv'
-import { getConnection } from './db.js'
+import { ensureProductsTable, getConnection } from './db.js'
+import type { PoolClient } from 'pg'
 
 dotenv.config()
 
@@ -20,47 +21,40 @@ app.get('/api/health', (req: Request, res: Response) => {
 
 // API endpoints
 app.get('/api/data', async (req: Request, res: Response) => {
+  let connection: PoolClient | undefined
   try {
-    const connection = await getConnection()
+    connection = await getConnection()
     // Example query - customize based on your needs
     res.json({ message: 'Connected to database', data: [] })
   } catch (error) {
     console.error('Database error:', error)
     res.status(500).json({ error: 'Database connection failed' })
+  } finally {
+    connection?.release()
   }
 })
 
 // Get all products
 app.get('/api/products', async (req: Request, res: Response) => {
+  let connection: PoolClient | undefined
   try {
-    const connection = await getConnection()
-
-    // Create products table if it doesn't exist
-    await connection.execute(`
-      CREATE TABLE IF NOT EXISTS products (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        description TEXT NOT NULL,
-        teamName VARCHAR(255) NOT NULL,
-        createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-      )
-    `)
+    connection = await getConnection()
+    await ensureProductsTable(connection)
 
     // Fetch all products
-    const [products] = await connection.execute('SELECT * FROM products ORDER BY createdAt DESC')
-
-    connection.release()
-
-    res.json(products)
+    const result = await connection.query('SELECT * FROM products ORDER BY "createdAt" DESC')
+    res.json(result.rows)
   } catch (error) {
     console.error('Error fetching products:', error)
     res.status(500).json({ error: 'Failed to fetch products' })
+  } finally {
+    connection?.release()
   }
 })
 
 // Create new product endpoint
 app.post('/api/products', async (req: Request, res: Response) => {
+  let connection: PoolClient | undefined
   try {
     const { name, description, teamName } = req.body
 
@@ -70,30 +64,17 @@ app.post('/api/products', async (req: Request, res: Response) => {
       return
     }
 
-    const connection = await getConnection()
-    
-    // Create products table if it doesn't exist
-    await connection.execute(`
-      CREATE TABLE IF NOT EXISTS products (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        description TEXT NOT NULL,
-        teamName VARCHAR(255) NOT NULL,
-        createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-      )
-    `)
+    connection = await getConnection()
+    await ensureProductsTable(connection)
 
     // Insert the product
-    const [result] = await connection.execute(
-      'INSERT INTO products (name, description, teamName) VALUES (?, ?, ?)',
+    const result = await connection.query(
+      'INSERT INTO products (name, description, "teamName") VALUES ($1, $2, $3) RETURNING id',
       [name, description, teamName]
     )
 
-    connection.release()
-
     res.status(201).json({
-      id: (result as any).insertId,
+      id: result.rows[0].id,
       name,
       description,
       teamName,
@@ -102,6 +83,8 @@ app.post('/api/products', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error creating product:', error)
     res.status(500).json({ error: 'Failed to create product' })
+  } finally {
+    connection?.release()
   }
 })
 

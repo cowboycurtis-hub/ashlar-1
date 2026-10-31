@@ -1,7 +1,7 @@
 {
   "name": "fullstack-app",
   "version": "1.0.0",
-  "description": "Full-stack React and Node.js application with MySQL backend",
+  "description": "Full-stack React and Node.js application with PostgreSQL backend",
   "type": "module",
   "workspaces": [
     "client",
@@ -18,4 +18,3 @@
     "concurrently": "^8.2.0"
   }
 }
-

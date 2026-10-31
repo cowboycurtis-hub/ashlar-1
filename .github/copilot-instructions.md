@@ -1,9 +1,9 @@
-## React + Node.js + MySQL Full-Stack Project Setup
+## React + Node.js + PostgreSQL Full-Stack Project Setup
 
 This project is a full-stack web application with:
 - **Frontend**: React 18 with TypeScript and Vite
 - **Backend**: Node.js Express server with TypeScript
-- **Database**: MySQL 8.0
+- **Database**: PostgreSQL
 - **Package Manager**: npm monorepo structure
 
 ### Project Structure
@@ -15,7 +15,7 @@ This project is a full-stack web application with:
 ├── server/              # Node.js Express backend
 │   ├── src/             # Express app and routes
 │   ├── server.ts        # Server entry point
-│   └── db.ts            # MySQL connection
+│   └── db.ts            # PostgreSQL connection
 ├── .vscode/             # VS Code tasks and debug configs
 ├── .github/             # GitHub configuration
 ├── package.json         # Root monorepo configuration
@@ -25,7 +25,7 @@ This project is a full-stack web application with:
 ### Development Setup
 - Node.js: 18.x or higher
 - npm: 9.x or higher
-- MySQL: 8.0 or higher
+- PostgreSQL: 12 or higher
 - Total packages installed: 211
 
 ### Key Scripts
@@ -37,8 +37,8 @@ This project is a full-stack web application with:
 
 ### Quick Start
 1. Dependencies are pre-installed
-2. Configure MySQL database connection in `server/.env`
-3. Create MySQL database: `CREATE DATABASE ashlar_db;`
+2. Configure PostgreSQL database connection in `server/.env`
+3. Initialize the database: `npm --prefix server run init-db`
 4. Run: `npm run dev` to start development servers
 5. Frontend: http://localhost:5173
 6. Backend: http://localhost:3000/api/health
@@ -62,5 +62,5 @@ This project is a full-stack web application with:
 
 ### Technologies
 - React 18.3.1, TypeScript, Vite 5.4.21
-- Express 4.22.2, Node.js with MySQL2 3.22.3
+- Express 4.22.2, Node.js with node-postgres (`pg`)
 - CORS, Body Parser, Dotenv for configuration
