@@ -92,6 +92,10 @@ npm run client      # React dev server on http://localhost:5173
 npm run server      # Express server on http://localhost:3000
 ```
 
+## Product planning
+
+On the Products page, select a product to make it the active product for planning. The selection is remembered in browser `sessionStorage` while the tab session is active. On the Planning Tools page, add attributes and components to that product; those lists are also kept in `sessionStorage` and are stored separately for each product. They are browser-session data and are not saved to the database.
+
 ## Building
 
 Build both applications:

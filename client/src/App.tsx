@@ -51,8 +51,127 @@ interface ProductData extends Product {
   updatedAt: string
 }
 
+type ProductElementType = 'attributes' | 'components'
+
 interface FormErrors {
   [key: string]: string
+}
+
+const selectedProductStorageKey = 'ashlar.selectedProduct'
+
+function readSelectedProduct(): ProductData | null {
+  const storedProduct = sessionStorage.getItem(selectedProductStorageKey)
+  if (!storedProduct) {
+    return null
+  }
+
+  try {
+    const product: unknown = JSON.parse(storedProduct)
+    if (
+      typeof product === 'object' &&
+      product !== null &&
+      'id' in product &&
+      typeof product.id === 'number' &&
+      'name' in product &&
+      typeof product.name === 'string' &&
+      'description' in product &&
+      typeof product.description === 'string' &&
+      'teamName' in product &&
+      typeof product.teamName === 'string' &&
+      'createdAt' in product &&
+      typeof product.createdAt === 'string' &&
+      'updatedAt' in product &&
+      typeof product.updatedAt === 'string'
+    ) {
+      return {
+        id: product.id,
+        name: product.name,
+        description: product.description,
+        teamName: product.teamName,
+        createdAt: product.createdAt,
+        updatedAt: product.updatedAt
+      }
+    }
+  } catch (error) {
+    console.error('Unable to read the selected product from session storage:', error)
+  }
+
+  sessionStorage.removeItem(selectedProductStorageKey)
+  return null
+}
+
+function ProductElementList({ productId, type }: { productId: number; type: ProductElementType }) {
+  const storageKey = `ashlar.product.${productId}.${type}`
+  const [items, setItems] = useState<string[]>(() => {
+    const storedItems = sessionStorage.getItem(storageKey)
+    if (!storedItems) {
+      return []
+    }
+
+    try {
+      const parsedItems: unknown = JSON.parse(storedItems)
+      if (Array.isArray(parsedItems) && parsedItems.every((item) => typeof item === 'string')) {
+        return parsedItems
+      }
+      console.error(`Invalid product ${type} found in session storage.`)
+      sessionStorage.removeItem(storageKey)
+      return []
+    } catch (error) {
+      console.error(`Unable to read product ${type} from session storage:`, error)
+      return []
+    }
+  })
+  const [newItem, setNewItem] = useState('')
+  const [validationMessage, setValidationMessage] = useState('')
+
+  const addItem = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const item = newItem.trim()
+    if (!item) {
+      return
+    }
+    if (items.some((existingItem) => existingItem.toLowerCase() === item.toLowerCase())) {
+      setValidationMessage(`This ${type === 'attributes' ? 'attribute' : 'component'} is already added to this product.`)
+      return
+    }
+
+    const updatedItems = [...items, item]
+    sessionStorage.setItem(storageKey, JSON.stringify(updatedItems))
+    setItems(updatedItems)
+    setNewItem('')
+    setValidationMessage('')
+  }
+
+  return (
+    <div className="product-elements">
+      {items.length > 0 ? (
+        <ul className="product-element-list">
+          {items.map((item) => <li key={item}>{item}</li>)}
+        </ul>
+      ) : (
+        <p className="product-elements-empty">No {type} added to this product yet.</p>
+      )}
+      <form className="product-element-form" onSubmit={addItem}>
+        <label className="visually-hidden" htmlFor={`${type}-${productId}`}>
+          Add {type === 'attributes' ? 'an attribute' : 'a component'}
+        </label>
+        <input
+          id={`${type}-${productId}`}
+          value={newItem}
+          onChange={(event) => {
+            setNewItem(event.target.value)
+            setValidationMessage('')
+          }}
+          placeholder={type === 'attributes' ? 'e.g. Reliable' : 'e.g. Product Search'}
+          maxLength={100}
+        />
+        <button className="btn primary" type="submit" disabled={!newItem.trim()}>
+          Add
+        </button>
+      </form>
+      {validationMessage && <p className="error-message" role="alert">{validationMessage}</p>}
+    </div>
+  )
 }
 
 function NewProductForm({ onClose }: { onClose: () => void }) {
@@ -211,7 +330,7 @@ function NewProductForm({ onClose }: { onClose: () => void }) {
   )
 }
 
-function Plan() {
+function Plan({ selectedProduct }: { selectedProduct: ProductData | null }) {
   const [showNewProductForm, setShowNewProductForm] = useState(false)
 
   return (
@@ -229,6 +348,19 @@ function Plan() {
           </button>
         </div>
 
+        {selectedProduct ? (
+          <div className="selected-product-banner" aria-live="polite">
+            <span>Organizing elements for:</span>
+            <strong>{selectedProduct.name}</strong>
+            <a href="#products">Change product</a>
+          </div>
+        ) : (
+          <div className="selected-product-banner">
+            <span>Select a product to add attributes and components.</span>
+            <a href="#products" className="btn primary">Choose a Product</a>
+          </div>
+        )}
+
         <div className="plan-grid">
           <a href="#products" className="plan-card plan-card-link">
             <h3>Products</h3>
@@ -238,11 +370,13 @@ function Plan() {
             <h3>Attributes</h3>
             <p>Single words describing product traits or characteristics important to the users and business.</p>
             <p>Examples: Secure, Social, Intuitive, Reliable, Fun</p>
+            {selectedProduct && <ProductElementList key={`${selectedProduct.id}-attributes`} productId={selectedProduct.id} type="attributes" />}
           </div>
           <div className="plan-card">
             <h3>Components</h3>
             <p>Building blocks that together constitute a system and implement the attributes.</p>
             <p>Examples: Product Search, Shopping Cart, Checkout, User Account, Product Details</p>
+            {selectedProduct && <ProductElementList key={`${selectedProduct.id}-components`} productId={selectedProduct.id} type="components" />}
           </div>
           <div className="plan-card">
             <h3>Capabilities</h3>
@@ -259,7 +393,13 @@ function Plan() {
   )
 }
 
-function Products() {
+function Products({
+  selectedProduct,
+  onSelectProduct
+}: {
+  selectedProduct: ProductData | null
+  onSelectProduct: (product: ProductData) => void
+}) {
   const [products, setProducts] = useState<ProductData[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -326,6 +466,7 @@ function Products() {
                   <th>Team Name</th>
                   <th>Created</th>
                   <th>Updated</th>
+                  <th>Selection</th>
                 </tr>
               </thead>
               <tbody>
@@ -337,6 +478,17 @@ function Products() {
                     <td>{product.teamName}</td>
                     <td>{new Date(product.createdAt).toLocaleDateString()}</td>
                     <td>{new Date(product.updatedAt).toLocaleDateString()}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn product-select-btn"
+                        onClick={() => onSelectProduct(product)}
+                        disabled={selectedProduct?.id === product.id}
+                        aria-pressed={selectedProduct?.id === product.id}
+                      >
+                        {selectedProduct?.id === product.id ? 'Selected' : 'Select'}
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -350,6 +502,7 @@ function Products() {
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<string>(window.location.hash || '#home')
+  const [selectedProduct, setSelectedProduct] = useState<ProductData | null>(readSelectedProduct)
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -359,13 +512,21 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange)
   }, [])
 
+  useEffect(() => {
+    if (selectedProduct) {
+      sessionStorage.setItem(selectedProductStorageKey, JSON.stringify(selectedProduct))
+    } else {
+      sessionStorage.removeItem(selectedProductStorageKey)
+    }
+  }, [selectedProduct])
+
   // Show Products page for products route
   if (currentPage === '#products') {
     return (
       <div className="app-root">
         <Nav />
         <main>
-          <Products />
+          <Products selectedProduct={selectedProduct} onSelectProduct={setSelectedProduct} />
         </main>
         <Footer />
       </div>
@@ -378,7 +539,7 @@ export default function App() {
       <div className="app-root">
         <Nav />
         <main>
-          <Plan />
+          <Plan selectedProduct={selectedProduct} />
         </main>
         <Footer />
       </div>
