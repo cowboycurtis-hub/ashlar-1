@@ -1,4 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { loadPlanningWorkspace, MissionsView, ProductMapView, RiskAssessmentView } from './plan-views'
+import { apiRequest, readApiError } from './api'
+import {
+  DebriefsView,
+  ExploreHome,
+  ExplorationSessionsView,
+  FutureEnterpriseView,
+  MissionQueueView,
+  ReleasesView,
+  type ExplorePageId,
+  type ExploreProduct
+} from './explore-views'
 import './App.css'
 
 interface Product {
@@ -6,6 +18,8 @@ interface Product {
   name: string
   description: string
   teamName: string
+  status: string
+  rowVersion: string | number
   createdAt: string
   updatedAt: string
   attributes: string[]
@@ -14,6 +28,10 @@ interface Product {
 }
 
 type ProductElementType = 'attributes' | 'components' | 'capabilities'
+type ProductFormValues = Pick<Product, 'name' | 'description' | 'teamName'> & {
+  status?: string
+  changeReason?: string
+}
 type Page =
   | 'products'
   | 'overview'
@@ -70,7 +88,7 @@ const pageLabels: Record<Page, string> = {
   'mission-queue': 'Mission Queue',
   sessions: 'Exploration Sessions',
   debriefs: 'Debriefs',
-  learn: 'Future Enterprise'
+  learn: 'Learn'
 }
 
 const sidebarGroups: { stage: WorkspaceStage; items: { id: Page; icon: IconName; external?: boolean }[] }[] = [
@@ -129,24 +147,9 @@ function readStoredProductId(): string | null {
   return null
 }
 
-function readProductElements(productId: string, type: ProductElementType): string[] {
-  const key = `ashlar.product.${productId}.${type}`
-  try {
-    const storedItems = sessionStorage.getItem(key)
-    if (!storedItems) return []
-
-    const items: unknown = JSON.parse(storedItems)
-    if (Array.isArray(items) && items.every((item) => typeof item === 'string')) {
-      return items
-    }
-
-    console.error(`Invalid product ${type} found in session storage.`)
-  } catch (error) {
-    console.error(`Unable to read product ${type} from session storage:`, error)
-  }
-
-  sessionStorage.removeItem(key)
-  return []
+function isValidRowVersion(value: unknown): value is string | number {
+  return (typeof value === 'string' && /^[1-9]\d*$/.test(value)) ||
+    (typeof value === 'number' && Number.isSafeInteger(value) && value > 0)
 }
 
 function Icon({ name, className = '' }: { name: IconName; className?: string }) {
@@ -283,12 +286,12 @@ function Sidebar({
           type="button"
           aria-label="Close workspace navigation"
           onClick={onClose}
-          className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-950/40 md:hidden"
         />
       )}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex h-screen w-60 shrink-0 flex-col bg-[#111b30] text-slate-300 transition-transform duration-200 lg:static lg:inset-auto lg:z-auto lg:translate-x-0 ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        className={`fixed inset-y-0 left-0 z-40 flex h-screen w-60 shrink-0 flex-col bg-[#111b30] text-slate-300 transition-transform duration-200 md:static md:inset-auto md:z-auto md:translate-x-0 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
         <div className="flex h-20 shrink-0 items-center gap-3 border-b border-white/10 px-5">
@@ -403,7 +406,7 @@ function AppHeader({
           <button
             type="button"
             onClick={onToggleSidebar}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 lg:hidden"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 md:hidden"
             aria-label="Open workspace navigation"
           >
             <Icon name="menu" />
@@ -503,13 +506,15 @@ function Breadcrumb({
 function ProductCard({
   product,
   index,
-  onOpen
+  onOpen,
+  onEdit
 }: {
   product: Product
   index: number
   onOpen: (product: Product) => void
+  onEdit: (product: Product) => void
 }) {
-  const counts = elementTypes.map((type) => readProductElements(product.id, type).length)
+  const counts = elementTypes.map((type) => product[type].length)
   const isReady = counts.every((count) => count > 0)
   return (
     <article className="group overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md">
@@ -556,6 +561,15 @@ function ProductCard({
               <Icon name="external" className="h-4 w-4" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => onEdit(product)}
+            aria-label={`Edit ${product.name}`}
+            title="Edit product"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+          >
+            <Icon name="edit" className="h-4 w-4" />
+          </button>
         </div>
       </div>
     </article>
@@ -569,6 +583,7 @@ function ProductDirectory({
   onRetry,
   onCreate,
   onOpen,
+  onEdit,
   onOpenMap
 }: {
   products: Product[]
@@ -577,6 +592,7 @@ function ProductDirectory({
   onRetry: () => void
   onCreate: () => void
   onOpen: (product: Product) => void
+  onEdit: (product: Product) => void
   onOpenMap: () => void
 }) {
   const [query, setQuery] = useState('')
@@ -660,7 +676,7 @@ function ProductDirectory({
       ) : visibleProducts.length ? (
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {visibleProducts.map((product, index) => (
-            <ProductCard key={product.id} product={product} index={index} onOpen={onOpen} />
+            <ProductCard key={product.id} product={product} index={index} onOpen={onOpen} onEdit={onEdit} />
           ))}
         </div>
       ) : (
@@ -719,7 +735,7 @@ function ProductDirectory({
       )}
       {!error && !loading && products.length > 0 && (
         <div className="mt-6 flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-slate-500">Product changes are kept in this prototype session.</p>
+          <p className="text-slate-500">Product edits are saved to the database. Product map additions remain in this session.</p>
           <button
             type="button"
             onClick={() => onOpen(products[0])}
@@ -737,13 +753,15 @@ function ProductDirectory({
 function ProductOverview({
   product,
   onBack,
-  onOpenMap
+  onOpenMap,
+  onEdit
 }: {
   product: Product
   onBack: () => void
   onOpenMap: () => void
+  onEdit: (product: Product) => void
 }) {
-  const counts = elementTypes.map((type) => readProductElements(product.id, type).length)
+  const counts = elementTypes.map((type) => product[type].length)
   return (
     <>
       <div className="mb-7 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
@@ -755,6 +773,10 @@ function ProductOverview({
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={onBack} className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
             All Products
+          </button>
+          <button type="button" onClick={() => onEdit(product)} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            <Icon name="edit" className="h-4 w-4" />
+            Edit Product
           </button>
           <button type="button" onClick={onOpenMap} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">
             <Icon name="layers" className="h-[17px] w-[17px]" />
@@ -787,156 +809,20 @@ function ProductOverview({
   )
 }
 
-function ProductElements({
-  productId,
-  type
-}: {
-  productId: string
-  type: ProductElementType
-}) {
-  const storageKey = `ashlar.product.${productId}.${type}`
-  const singular = type === 'capabilities' ? 'capability' : type.slice(0, -1)
-  const [items, setItems] = useState<string[]>(() => readProductElements(productId, type))
-  const [newItem, setNewItem] = useState('')
-  const [error, setError] = useState('')
-
-  const addItem = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const value = newItem.trim()
-    if (!value) return
-    if (items.some((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase())) {
-      setError(`That ${singular} is already in this product map.`)
-      return
-    }
-
-    const updatedItems = [...items, value]
-    sessionStorage.setItem(storageKey, JSON.stringify(updatedItems))
-    setItems(updatedItems)
-    setNewItem('')
-    setError('')
-  }
-
-  return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-base font-bold capitalize text-slate-900">{type}</h2>
-        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">{items.length}</span>
-      </div>
-      <p className="mb-4 min-h-10 text-sm leading-5 text-slate-600">
-        {type === 'attributes' && 'Qualities and characteristics that matter to people and the business.'}
-        {type === 'components' && 'The building blocks that make up this product.'}
-        {type === 'capabilities' && 'Actions the product enables in response to user needs.'}
-      </p>
-      {items.length > 0 ? (
-        <ul className="mb-4 flex flex-wrap gap-2">
-          {items.map((item) => (
-            <li key={item} className="rounded-full bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-800">{item}</li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mb-4 text-sm text-slate-400">Nothing added yet.</p>
-      )}
-      <form onSubmit={addItem} className="flex gap-2">
-        <label className="sr-only" htmlFor={`${type}-${productId}`}>Add {singular}</label>
-        <input
-          id={`${type}-${productId}`}
-          value={newItem}
-          onChange={(event) => {
-            setNewItem(event.target.value)
-            setError('')
-          }}
-          placeholder={`Add ${singular}...`}
-          maxLength={100}
-          className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
-        />
-        <button disabled={!newItem.trim()} type="submit" className="rounded-lg bg-blue-600 px-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
-          Add
-        </button>
-      </form>
-      {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
-    </section>
-  )
-}
-
-function ProductMap({ product, onBack }: { product: Product; onBack: () => void }) {
-  return (
-    <>
-      <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-blue-700">Plan / Product Map</p>
-          <h1 className="text-4xl font-bold tracking-tight text-slate-950 sm:text-[42px]">{product.name} map</h1>
-          <p className="mt-2 text-base text-slate-600">Connect the qualities, parts, and capabilities that shape your product.</p>
-        </div>
-        <button type="button" onClick={onBack} className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-          Back to Overview
-        </button>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        {elementTypes.map((type) => <ProductElements key={type} productId={product.id} type={type} />)}
-      </div>
-    </>
-  )
-}
-
-function StageLanding({ page, onGoToProducts }: { page: 'explore' | 'learn'; onGoToProducts: () => void }) {
-  const isExplore = page === 'explore'
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-sm sm:px-12">
-      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
-        <Icon name={isExplore ? 'compass' : 'sparkles'} className="h-7 w-7" />
-      </div>
-      <p className="mt-5 text-xs font-bold uppercase tracking-[0.16em] text-blue-700">{isExplore ? 'Explore with curiosity' : 'Learn from every session'}</p>
-      <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{isExplore ? 'Explore your product' : 'Turn evidence into insight'}</h1>
-      <p className="mx-auto mt-3 max-w-xl leading-7 text-slate-600">
-        {isExplore
-          ? 'Choose a product to organize exploratory missions and capture what your team discovers.'
-          : 'Bring signals together to see risk, patterns, and the next most valuable questions.'}
-      </p>
-      <button type="button" onClick={onGoToProducts} className="mt-6 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">
-        Browse Products
-        <Icon name="arrow" className="h-[17px] w-[17px]" />
-      </button>
-    </section>
-  )
-}
-
-function SidebarLanding({
-  page,
-  onGoToProducts
-}: {
-  page: 'risk-assessment' | 'missions' | 'releases' | 'mission-queue' | 'sessions' | 'debriefs'
-  onGoToProducts: () => void
-}) {
-  const stage = getWorkspaceStage(page)
-  const itemIcon = sidebarGroups.flatMap((group) => group.items).find((item) => item.id === page)?.icon ?? 'layers'
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-sm sm:px-12">
-      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
-        <Icon name={itemIcon} className="h-7 w-7" />
-      </div>
-      <p className="mt-5 text-xs font-bold uppercase tracking-[0.16em] text-blue-700">{getStageLabel(stage)}</p>
-      <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{pageLabels[page]}</h1>
-      <p className="mx-auto mt-3 max-w-xl leading-7 text-slate-600">
-        This workspace area is part of the Ashlar MVP navigation and is not available in this prototype yet.
-      </p>
-      <button type="button" onClick={onGoToProducts} className="mt-6 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">
-        Browse Products
-        <Icon name="arrow" className="h-[17px] w-[17px]" />
-      </button>
-    </section>
-  )
-}
-
-function NewProductModal({
+function ProductFormModal({
+  product,
   onClose,
   onSubmit
 }: {
+  product?: Product
   onClose: () => void
-  onSubmit: (product: Pick<Product, 'name' | 'description' | 'teamName'>) => Promise<void>
+  onSubmit: (values: ProductFormValues) => Promise<void>
 }) {
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [teamName, setTeamName] = useState('')
+  const [name, setName] = useState(product?.name ?? '')
+  const [description, setDescription] = useState(product?.description ?? '')
+  const [teamName, setTeamName] = useState(product?.teamName ?? '')
+  const [status, setStatus] = useState(product?.status ?? 'Active')
+  const [changeReason, setChangeReason] = useState('')
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -950,9 +836,18 @@ function NewProductModal({
     setIsSubmitting(true)
     setError('')
     try {
-      await onSubmit({ name: name.trim(), description: description.trim(), teamName: teamName.trim() })
+      const values: ProductFormValues = {
+        name: name.trim(),
+        description: description.trim(),
+        teamName: teamName.trim()
+      }
+      if (product) {
+        values.status = status.trim()
+        if (changeReason.trim()) values.changeReason = changeReason.trim()
+      }
+      await onSubmit(values)
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Unable to create product.')
+      setError(submitError instanceof Error ? submitError.message : 'Unable to save product.')
     } finally {
       setIsSubmitting(false)
     }
@@ -965,11 +860,11 @@ function NewProductModal({
         if (event.target === event.currentTarget && !isSubmitting) onClose()
       }}
     >
-      <section role="dialog" aria-modal="true" aria-labelledby="create-product-heading" className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <section role="dialog" aria-modal="true" aria-labelledby="product-form-heading" className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-5">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-700">Product setup</p>
-            <h2 id="create-product-heading" className="mt-1 text-xl font-bold text-slate-900">Create New Product</h2>
+            <h2 id="product-form-heading" className="mt-1 text-xl font-bold text-slate-900">{product ? 'Edit Product' : 'Create New Product'}</h2>
           </div>
           <button type="button" onClick={onClose} disabled={isSubmitting} aria-label="Close dialog" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50">
             <Icon name="close" />
@@ -988,13 +883,25 @@ function NewProductModal({
             Team name
             <input value={teamName} onChange={(event) => setTeamName(event.target.value)} maxLength={255} required className="mt-1.5 h-11 w-full rounded-lg border border-slate-200 px-3 font-normal outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
           </label>
+          {product && (
+            <>
+              <label className="block text-sm font-semibold text-slate-700">
+                Status
+                <input value={status} onChange={(event) => setStatus(event.target.value)} maxLength={50} required className="mt-1.5 h-11 w-full rounded-lg border border-slate-200 px-3 font-normal outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+              </label>
+              <label className="block text-sm font-semibold text-slate-700">
+                Reason for change <span className="font-normal text-slate-500">(optional)</span>
+                <input value={changeReason} onChange={(event) => setChangeReason(event.target.value)} maxLength={500} className="mt-1.5 h-11 w-full rounded-lg border border-slate-200 px-3 font-normal outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+              </label>
+            </>
+          )}
           {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
             <button type="button" onClick={onClose} disabled={isSubmitting} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
               Cancel
             </button>
             <button type="submit" disabled={isSubmitting} className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60">
-              {isSubmitting ? 'Creating…' : 'Create Product'}
+              {isSubmitting ? 'Saving…' : product ? 'Save Changes' : 'Create Product'}
             </button>
           </div>
         </form>
@@ -1011,6 +918,18 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null)
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
+  const [createReleaseRequested, setCreateReleaseRequested] = useState(false)
+  const acknowledgeReleaseCreationRequest = useCallback(() => setCreateReleaseRequested(false), [])
+  const exploreProducts = useMemo<ExploreProduct[]>(() => products.map((product) => ({
+    id: product.id,
+    name: product.name,
+    description: product.description,
+    attributes: product.attributes,
+    components: product.components,
+    capabilities: product.capabilities
+  })), [products])
 
   const loadProducts = useCallback(async (signal?: AbortSignal, preferredId?: string) => {
     setLoading(true)
@@ -1027,6 +946,8 @@ export default function App() {
         'name' in item && typeof item.name === 'string' &&
         'description' in item && typeof item.description === 'string' &&
         'teamName' in item && typeof item.teamName === 'string' &&
+        'status' in item && typeof item.status === 'string' &&
+        'rowVersion' in item && isValidRowVersion(item.rowVersion) &&
         'createdAt' in item && typeof item.createdAt === 'string' &&
         'updatedAt' in item && typeof item.updatedAt === 'string' &&
         'attributes' in item && Array.isArray(item.attributes) && item.attributes.every((value: unknown) => typeof value === 'string') &&
@@ -1037,19 +958,8 @@ export default function App() {
         throw new Error('The product service returned one or more invalid products.')
       }
 
-      for (const product of validProducts) {
-        for (const type of elementTypes) {
-          const cachedItems = readProductElements(product.id, type)
-          const itemNames = [...product[type]]
-          for (const cachedItem of cachedItems) {
-            if (!itemNames.some((item) => item.toLocaleLowerCase() === cachedItem.toLocaleLowerCase())) {
-              itemNames.push(cachedItem)
-            }
-          }
-          sessionStorage.setItem(`ashlar.product.${product.id}.${type}`, JSON.stringify(itemNames))
-        }
-      }
-
+      await Promise.all(validProducts.map((product) => loadPlanningWorkspace(product.id, signal)))
+      if (signal?.aborted) return
       setProducts(validProducts)
       setLoadError(null)
       const savedId = readStoredProductId()
@@ -1081,16 +991,11 @@ export default function App() {
   }, [selectedProduct])
 
   const createProduct = async (product: Pick<Product, 'name' | 'description' | 'teamName'>) => {
-    const response = await fetch(`${API_URL}/products`, {
+    const response = await apiRequest(`${API_URL}/products`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(product)
-    })
+    }, product)
     if (!response.ok) {
-      const result: unknown = await response.json().catch(() => null)
-      const message = typeof result === 'object' && result !== null && 'error' in result && typeof result.error === 'string'
-        ? result.error
-        : 'Failed to create product. Please try again.'
+      const message = await readApiError(response, 'Failed to create product. Please try again.')
       throw new Error(message)
     }
 
@@ -1103,13 +1008,38 @@ export default function App() {
     setShowCreateForm(false)
   }
 
+  const updateProduct = async (product: Product, changes: ProductFormValues) => {
+    const response = await apiRequest(`${API_URL}/products/${product.id}/changes`, {
+      method: 'POST',
+    }, { ...changes, rowVersion: product.rowVersion })
+    const result: unknown = await response.json().catch(() => null)
+    if (!response.ok) {
+      if (response.status === 409) {
+        throw new Error('This product changed after you opened it. Reload it before trying to save again.')
+      }
+      const message = await readApiError(response, 'Failed to save product changes. Please try again.')
+      throw new Error(message)
+    }
+
+    const updatedProductId = typeof result === 'object' && result !== null &&
+      'productId' in result && typeof result.productId === 'string'
+      ? result.productId
+      : undefined
+    if (!updatedProductId) {
+      throw new Error('The product service returned an invalid update response.')
+    }
+
+    await loadProducts(undefined, updatedProductId)
+    setEditingProduct(null)
+  }
+
   const openProduct = (product: Product) => {
     setSelectedProduct(product)
     setPage('overview')
   }
 
   const navigate = (nextPage: Page) => {
-    if (nextPage === 'map' && !selectedProduct && products.length > 0) {
+    if ((nextPage === 'map' || nextPage === 'risk-assessment' || nextPage === 'missions') && !selectedProduct && products.length > 0) {
       setSelectedProduct(products[0])
     }
     setPage(nextPage)
@@ -1143,6 +1073,7 @@ export default function App() {
               onRetry={() => void loadProducts()}
               onCreate={() => setShowCreateForm(true)}
               onOpen={openProduct}
+              onEdit={setEditingProduct}
               onOpenMap={() => navigate('map')}
             />
           )}
@@ -1151,19 +1082,72 @@ export default function App() {
               product={selectedProduct}
               onBack={() => navigate('products')}
               onOpenMap={() => navigate('map')}
+              onEdit={setEditingProduct}
             />
           )}
           {page === 'map' && selectedProduct && (
-            <ProductMap product={selectedProduct} onBack={() => navigate('overview')} />
+            <ProductMapView
+              key={selectedProduct.id}
+              product={selectedProduct}
+              onOpenRisk={() => navigate('risk-assessment')}
+              onOpenMissions={() => navigate('missions')}
+            />
           )}
-          {(page === 'explore' || page === 'learn') && (
-            <StageLanding page={page} onGoToProducts={() => navigate('products')} />
+          {page === 'risk-assessment' && selectedProduct && (
+            <RiskAssessmentView key={selectedProduct.id} product={selectedProduct} />
           )}
-          {(page === 'risk-assessment' || page === 'missions' || page === 'releases' ||
-            page === 'mission-queue' || page === 'sessions' || page === 'debriefs') && (
-            <SidebarLanding page={page} onGoToProducts={() => navigate('products')} />
+          {page === 'missions' && selectedProduct && (
+            <MissionsView key={selectedProduct.id} product={selectedProduct} onOpenMap={() => navigate('map')} />
           )}
-          {page === 'overview' && !selectedProduct && (
+          {page === 'explore' && (
+            <ExploreHome
+              products={exploreProducts}
+              onNavigate={(nextPage: ExplorePageId) => navigate(nextPage)}
+              onCreateRelease={() => {
+                setCreateReleaseRequested(true)
+                navigate('releases')
+              }}
+            />
+          )}
+          {page === 'releases' && (
+            <ReleasesView
+              products={exploreProducts}
+              onNavigate={(nextPage) => navigate(nextPage)}
+              createReleaseRequested={createReleaseRequested}
+              onCreateReleaseRequestHandled={acknowledgeReleaseCreationRequest}
+            />
+          )}
+          {page === 'mission-queue' && (
+            <MissionQueueView
+              products={exploreProducts}
+              onOpenSession={(sessionId) => {
+                setActiveSessionId(sessionId)
+                navigate('sessions')
+              }}
+            />
+          )}
+          {page === 'sessions' && (
+            <ExplorationSessionsView
+              products={exploreProducts}
+              activeSessionId={activeSessionId}
+              onContinueToDebrief={(sessionId) => {
+                setActiveSessionId(sessionId)
+                navigate('debriefs')
+              }}
+              onOpenQueue={() => navigate('mission-queue')}
+            />
+          )}
+          {page === 'debriefs' && (
+            <DebriefsView
+              products={exploreProducts}
+              activeSessionId={activeSessionId}
+              onNavigate={(nextPage) => navigate(nextPage)}
+            />
+          )}
+          {page === 'learn' && (
+            <FutureEnterpriseView />
+          )}
+          {(page === 'overview' || page === 'map' || page === 'risk-assessment' || page === 'missions') && !selectedProduct && (
             <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
               <h1 className="text-xl font-bold">Choose a product first</h1>
               <button type="button" onClick={() => navigate('products')} className="mt-4 text-sm font-semibold text-blue-700 hover:text-blue-900">Browse Products</button>
@@ -1177,8 +1161,16 @@ export default function App() {
           </div>
         </footer>
       </div>
-      {showCreateForm && (
-        <NewProductModal onClose={() => setShowCreateForm(false)} onSubmit={createProduct} />
+      {(showCreateForm || editingProduct) && (
+        <ProductFormModal
+          key={editingProduct?.id ?? 'new-product'}
+          product={editingProduct ?? undefined}
+          onClose={() => {
+            setShowCreateForm(false)
+            setEditingProduct(null)
+          }}
+          onSubmit={(values) => editingProduct ? updateProduct(editingProduct, values) : createProduct(values)}
+        />
       )}
     </div>
   )

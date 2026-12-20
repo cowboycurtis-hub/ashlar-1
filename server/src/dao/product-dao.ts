@@ -86,10 +86,11 @@ export class ProductDao {
   async findActive(): Promise<QueryResultRow[]> {
     const result = await this.pool.query(`
       SELECT
-        p."ProductId" AS id,
+        p."LogicalEntityId" AS id,
         p."Name" AS name,
         COALESCE(p."Description", '') AS description,
         COALESCE(p."Owner", '') AS "teamName",
+        p."Status" AS status,
         p."CreatedDate" AS "createdAt",
         p."LastEditedDate" AS "updatedAt",
         p."RowVersion" AS "rowVersion",
@@ -130,9 +131,9 @@ export class ProductDao {
         "ProductId", "LogicalEntityId", "VersionNumber", "Name", "Description",
         "Owner", "Status", "CreatedBy", "LastEditedBy", "ChangeSource"
       )
-      VALUES ($1, $1, 1, $2, $3, $4, 'Active', $5, $5, 'client')
+      VALUES ($1, $1, 1, $2, $3, $4, 'Active', $5, $5, 'anonymous')
       RETURNING
-        "ProductId" AS id,
+        "LogicalEntityId" AS id,
         "Name" AS name,
         COALESCE("Description", '') AS description,
         COALESCE("Owner", '') AS "teamName",
@@ -155,8 +156,8 @@ export class ProductDao {
       await client.query('BEGIN')
       const previousResult = await client.query<ProductRow>(
         `UPDATE "Product"
-        SET "IsActive" = FALSE, "LastEditedBy" = $2, "ChangeSource" = 'client'
-        WHERE "ProductId" = $1 AND "IsActive" = TRUE AND "RowVersion" = $3
+        SET "IsActive" = FALSE, "LastEditedBy" = $2, "ChangeSource" = 'anonymous'
+        WHERE "LogicalEntityId" = $1 AND "IsActive" = TRUE AND "RowVersion" = $3
         RETURNING *`,
         [productId, session.id, expectedRowVersion]
       )
@@ -171,7 +172,7 @@ export class ProductDao {
           "ProductId", "LogicalEntityId", "VersionNumber", "Name", "Description",
           "Owner", "Status", "CreatedBy", "LastEditedBy", "ChangeSource", "ChangeReason"
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, 'client', $9)`,
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $10, $8, 'anonymous', $9)`,
         [
           newProductId,
           previous.LogicalEntityId,
@@ -181,16 +182,17 @@ export class ProductDao {
           changes.teamName ?? previous.Owner,
           changes.status ?? previous.Status,
           session.id,
-          changes.changeReason ?? null
+          changes.changeReason ?? null,
+          previous.CreatedBy
         ]
       )
 
       for (const relationship of productRelationshipConfigs) {
-        await this.recreateRelationships(client, relationship, productId, newProductId, session.id)
+        await this.recreateRelationships(client, relationship, previous.ProductId, newProductId, session.id)
       }
 
       await client.query('COMMIT')
-      return newProductId
+      return productId
     } catch (error) {
       try {
         await client.query('ROLLBACK')
@@ -212,7 +214,7 @@ export class ProductDao {
   ): Promise<void> {
     const retired = await client.query<ProductRelationshipRow>(
       `UPDATE "${relationship.table}"
-      SET "IsActive" = FALSE, "LastEditedBy" = $2, "ChangeSource" = 'client'
+      SET "IsActive" = FALSE, "LastEditedBy" = $2, "ChangeSource" = 'anonymous'
       WHERE "ProductId" = $1 AND "IsActive" = TRUE
       RETURNING *`,
       [previousProductId, sessionId]
@@ -245,9 +247,9 @@ export class ProductDao {
           newProductId,
           ...copiedValues,
           true,
+          previous.CreatedBy,
           sessionId,
-          sessionId,
-          'client',
+          'anonymous',
           previous.ChangeReason
         ]
       )

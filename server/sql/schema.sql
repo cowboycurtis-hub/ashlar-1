@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS "Capability" (
   "Name" VARCHAR(255) NOT NULL,
   "Description" TEXT,
   "CapabilityType" VARCHAR(100),
+  "ExpectedOutcome" TEXT,
   "IsActive" BOOLEAN NOT NULL DEFAULT TRUE,
   "CreatedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
   "CreatedBy" UUID NOT NULL,
@@ -79,8 +80,10 @@ CREATE TABLE IF NOT EXISTS "Risk" (
   "VersionNumber" INTEGER NOT NULL DEFAULT 1 CHECK ("VersionNumber" > 0),
   "Title" VARCHAR(255) NOT NULL,
   "Description" TEXT,
-  "Likelihood" INTEGER NOT NULL,
-  "Impact" INTEGER NOT NULL,
+  "Likelihood" VARCHAR(100) NOT NULL,
+  "Impact" INTEGER,
+  "BusinessImpact" TEXT,
+  "Rationale" TEXT,
   "Status" VARCHAR(50) NOT NULL,
   "Owner" VARCHAR(255),
   "IsActive" BOOLEAN NOT NULL DEFAULT TRUE,
@@ -250,6 +253,7 @@ CREATE TABLE IF NOT EXISTS "Mission" (
   "Assumptions" TEXT,
   "SetupInstructions" TEXT,
   "Status" VARCHAR(50) NOT NULL CHECK ("Status" IN ('Draft', 'Active', 'Archived')),
+  "ReviewRequired" BOOLEAN NOT NULL DEFAULT FALSE,
   "IsActive" BOOLEAN NOT NULL DEFAULT TRUE,
   "CreatedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
   "CreatedBy" UUID NOT NULL,
@@ -288,6 +292,8 @@ CREATE TABLE IF NOT EXISTS "Session" (
   "CharterSnapshot" JSONB NOT NULL,
   "Status" VARCHAR(50) NOT NULL CHECK ("Status" IN ('InProgress', 'Paused', 'Ended', 'Reviewed')),
   "StartedAt" TIMESTAMPTZ NOT NULL,
+  "ActiveSince" TIMESTAMPTZ,
+  "ElapsedMs" BIGINT NOT NULL DEFAULT 0 CHECK ("ElapsedMs" >= 0),
   "EndedAt" TIMESTAMPTZ,
   "IsActive" BOOLEAN NOT NULL DEFAULT TRUE,
   "CreatedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -310,6 +316,7 @@ CREATE TABLE IF NOT EXISTS "Observation" (
   "Narrative" TEXT NOT NULL,
   "IsOffCharter" BOOLEAN NOT NULL DEFAULT FALSE,
   "IsDebrief" BOOLEAN NOT NULL DEFAULT FALSE,
+  "DebriefFields" JSONB,
   "IsActive" BOOLEAN NOT NULL DEFAULT TRUE,
   "CreatedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
   "CreatedBy" UUID NOT NULL,
@@ -516,3 +523,164 @@ FROM "MissionCapability" r
 JOIN "Mission" m ON m."MissionId" = r."MissionId"
 JOIN "Capability" c ON c."CapabilityId" = r."CapabilityId"
 WHERE r."IsActive" AND m."IsActive" AND c."IsActive";
+
+ALTER TABLE "Capability" ADD COLUMN IF NOT EXISTS "ExpectedOutcome" TEXT;
+ALTER TABLE "Risk" ALTER COLUMN "Likelihood" TYPE VARCHAR(100) USING "Likelihood"::VARCHAR(100);
+ALTER TABLE "Risk" ALTER COLUMN "Impact" DROP NOT NULL;
+ALTER TABLE "Risk" ADD COLUMN IF NOT EXISTS "BusinessImpact" TEXT;
+ALTER TABLE "Risk" ADD COLUMN IF NOT EXISTS "Rationale" TEXT;
+ALTER TABLE "Mission" ADD COLUMN IF NOT EXISTS "ReviewRequired" BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE "Session" ADD COLUMN IF NOT EXISTS "ActiveSince" TIMESTAMPTZ;
+ALTER TABLE "Session" ADD COLUMN IF NOT EXISTS "ElapsedMs" BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE "Observation" ADD COLUMN IF NOT EXISTS "DebriefFields" JSONB;
+
+CREATE TABLE IF NOT EXISTS "WorkspaceRevision" (
+  "Scope" VARCHAR(32) NOT NULL,
+  "WorkspaceId" UUID NOT NULL,
+  "RowVersion" BIGINT NOT NULL DEFAULT 1 CHECK ("RowVersion" > 0),
+  PRIMARY KEY ("Scope", "WorkspaceId")
+);
+
+CREATE TABLE IF NOT EXISTS "CapabilityPlacement" (
+  "CapabilityPlacementId" UUID PRIMARY KEY,
+  "LogicalEntityId" UUID NOT NULL,
+  "VersionNumber" INTEGER NOT NULL DEFAULT 1 CHECK ("VersionNumber" > 0),
+  "AttributeId" UUID NOT NULL REFERENCES "Attribute" ("AttributeId"),
+  "ComponentId" UUID NOT NULL REFERENCES "Component" ("ComponentId"),
+  "CapabilityId" UUID NOT NULL REFERENCES "Capability" ("CapabilityId"),
+  "IsActive" BOOLEAN NOT NULL DEFAULT TRUE,
+  "CreatedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "CreatedBy" UUID NOT NULL,
+  "LastEditedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "LastEditedBy" UUID NOT NULL,
+  "RowVersion" BIGINT NOT NULL DEFAULT 1 CHECK ("RowVersion" > 0),
+  "ChangeSource" VARCHAR(32) NOT NULL CHECK ("ChangeSource" IN ('anonymous', 'client', 'system', 'migration')),
+  "ChangeReason" TEXT,
+  UNIQUE ("LogicalEntityId", "VersionNumber")
+);
+
+CREATE TABLE IF NOT EXISTS "ObservationCapability" (
+  "ObservationCapabilityId" UUID PRIMARY KEY,
+  "LogicalEntityId" UUID NOT NULL,
+  "VersionNumber" INTEGER NOT NULL DEFAULT 1 CHECK ("VersionNumber" > 0),
+  "ObservationId" UUID NOT NULL REFERENCES "Observation" ("ObservationId"),
+  "CapabilityId" UUID NOT NULL REFERENCES "Capability" ("CapabilityId"),
+  "IsActive" BOOLEAN NOT NULL DEFAULT TRUE,
+  "CreatedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "CreatedBy" UUID NOT NULL,
+  "LastEditedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "LastEditedBy" UUID NOT NULL,
+  "RowVersion" BIGINT NOT NULL DEFAULT 1 CHECK ("RowVersion" > 0),
+  "ChangeSource" VARCHAR(32) NOT NULL CHECK ("ChangeSource" IN ('anonymous', 'client', 'system', 'migration')),
+  "ChangeReason" TEXT,
+  UNIQUE ("LogicalEntityId", "VersionNumber")
+);
+
+CREATE TABLE IF NOT EXISTS "Feedback" (
+  "FeedbackId" UUID PRIMARY KEY,
+  "LogicalEntityId" UUID NOT NULL,
+  "VersionNumber" INTEGER NOT NULL DEFAULT 1 CHECK ("VersionNumber" > 0),
+  "SessionId" UUID NOT NULL REFERENCES "Session" ("SessionId"),
+  "Headline" TEXT NOT NULL,
+  "BusinessImpact" TEXT,
+  "SuggestedImprovement" TEXT,
+  "IsActive" BOOLEAN NOT NULL DEFAULT TRUE,
+  "CreatedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "CreatedBy" UUID NOT NULL,
+  "LastEditedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "LastEditedBy" UUID NOT NULL,
+  "RowVersion" BIGINT NOT NULL DEFAULT 1 CHECK ("RowVersion" > 0),
+  "ChangeSource" VARCHAR(32) NOT NULL CHECK ("ChangeSource" IN ('anonymous', 'client', 'system', 'migration')),
+  "ChangeReason" TEXT,
+  UNIQUE ("LogicalEntityId", "VersionNumber")
+);
+
+CREATE TABLE IF NOT EXISTS "FeedbackCapability" (
+  "FeedbackCapabilityId" UUID PRIMARY KEY,
+  "LogicalEntityId" UUID NOT NULL,
+  "VersionNumber" INTEGER NOT NULL DEFAULT 1 CHECK ("VersionNumber" > 0),
+  "FeedbackId" UUID NOT NULL REFERENCES "Feedback" ("FeedbackId"),
+  "CapabilityId" UUID NOT NULL REFERENCES "Capability" ("CapabilityId"),
+  "IsActive" BOOLEAN NOT NULL DEFAULT TRUE,
+  "CreatedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "CreatedBy" UUID NOT NULL,
+  "LastEditedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "LastEditedBy" UUID NOT NULL,
+  "RowVersion" BIGINT NOT NULL DEFAULT 1 CHECK ("RowVersion" > 0),
+  "ChangeSource" VARCHAR(32) NOT NULL CHECK ("ChangeSource" IN ('anonymous', 'client', 'system', 'migration')),
+  "ChangeReason" TEXT,
+  UNIQUE ("LogicalEntityId", "VersionNumber")
+);
+
+CREATE TABLE IF NOT EXISTS "FeedbackObservation" (
+  "FeedbackObservationId" UUID PRIMARY KEY,
+  "LogicalEntityId" UUID NOT NULL,
+  "VersionNumber" INTEGER NOT NULL DEFAULT 1 CHECK ("VersionNumber" > 0),
+  "FeedbackId" UUID NOT NULL REFERENCES "Feedback" ("FeedbackId"),
+  "ObservationId" UUID NOT NULL REFERENCES "Observation" ("ObservationId"),
+  "IsActive" BOOLEAN NOT NULL DEFAULT TRUE,
+  "CreatedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "CreatedBy" UUID NOT NULL,
+  "LastEditedDate" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "LastEditedBy" UUID NOT NULL,
+  "RowVersion" BIGINT NOT NULL DEFAULT 1 CHECK ("RowVersion" > 0),
+  "ChangeSource" VARCHAR(32) NOT NULL CHECK ("ChangeSource" IN ('anonymous', 'client', 'system', 'migration')),
+  "ChangeReason" TEXT,
+  UNIQUE ("LogicalEntityId", "VersionNumber")
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_capabilityplacement_logicalentity_active ON "CapabilityPlacement" ("LogicalEntityId") WHERE "IsActive";
+CREATE UNIQUE INDEX IF NOT EXISTS ux_capabilityplacement_active ON "CapabilityPlacement" ("AttributeId", "ComponentId", "CapabilityId") WHERE "IsActive";
+CREATE UNIQUE INDEX IF NOT EXISTS ux_observationcapability_logicalentity_active ON "ObservationCapability" ("LogicalEntityId") WHERE "IsActive";
+CREATE UNIQUE INDEX IF NOT EXISTS ux_observationcapability_active ON "ObservationCapability" ("ObservationId", "CapabilityId") WHERE "IsActive";
+CREATE UNIQUE INDEX IF NOT EXISTS ux_feedback_logicalentity_active ON "Feedback" ("LogicalEntityId") WHERE "IsActive";
+CREATE UNIQUE INDEX IF NOT EXISTS ux_feedbackcapability_logicalentity_active ON "FeedbackCapability" ("LogicalEntityId") WHERE "IsActive";
+CREATE UNIQUE INDEX IF NOT EXISTS ux_feedbackcapability_active ON "FeedbackCapability" ("FeedbackId", "CapabilityId") WHERE "IsActive";
+CREATE UNIQUE INDEX IF NOT EXISTS ux_feedbackobservation_logicalentity_active ON "FeedbackObservation" ("LogicalEntityId") WHERE "IsActive";
+CREATE UNIQUE INDEX IF NOT EXISTS ux_feedbackobservation_active ON "FeedbackObservation" ("FeedbackId", "ObservationId") WHERE "IsActive";
+
+DROP TRIGGER IF EXISTS tr_capabilityplacement_rowversion ON "CapabilityPlacement";
+DROP TRIGGER IF EXISTS tr_observationcapability_rowversion ON "ObservationCapability";
+DROP TRIGGER IF EXISTS tr_feedback_rowversion ON "Feedback";
+DROP TRIGGER IF EXISTS tr_feedbackcapability_rowversion ON "FeedbackCapability";
+DROP TRIGGER IF EXISTS tr_feedbackobservation_rowversion ON "FeedbackObservation";
+
+CREATE TRIGGER tr_capabilityplacement_rowversion BEFORE UPDATE ON "CapabilityPlacement" FOR EACH ROW EXECUTE FUNCTION set_row_version();
+CREATE TRIGGER tr_observationcapability_rowversion BEFORE UPDATE ON "ObservationCapability" FOR EACH ROW EXECUTE FUNCTION set_row_version();
+CREATE TRIGGER tr_feedback_rowversion BEFORE UPDATE ON "Feedback" FOR EACH ROW EXECUTE FUNCTION set_row_version();
+CREATE TRIGGER tr_feedbackcapability_rowversion BEFORE UPDATE ON "FeedbackCapability" FOR EACH ROW EXECUTE FUNCTION set_row_version();
+CREATE TRIGGER tr_feedbackobservation_rowversion BEFORE UPDATE ON "FeedbackObservation" FOR EACH ROW EXECUTE FUNCTION set_row_version();
+
+CREATE OR REPLACE VIEW "ActiveCapabilityPlacement" AS
+SELECT r.*
+FROM "CapabilityPlacement" r
+JOIN "Attribute" a ON a."AttributeId" = r."AttributeId"
+JOIN "Component" c ON c."ComponentId" = r."ComponentId"
+JOIN "Capability" p ON p."CapabilityId" = r."CapabilityId"
+WHERE r."IsActive" AND a."IsActive" AND c."IsActive" AND p."IsActive";
+
+CREATE OR REPLACE VIEW "ActiveObservationCapability" AS
+SELECT r.*
+FROM "ObservationCapability" r
+JOIN "Observation" o ON o."ObservationId" = r."ObservationId"
+JOIN "Capability" c ON c."CapabilityId" = r."CapabilityId"
+WHERE r."IsActive" AND o."IsActive" AND c."IsActive";
+
+CREATE OR REPLACE VIEW "ActiveFeedbackCapability" AS
+SELECT r.*
+FROM "FeedbackCapability" r
+JOIN "Feedback" f ON f."FeedbackId" = r."FeedbackId"
+JOIN "Capability" c ON c."CapabilityId" = r."CapabilityId"
+WHERE r."IsActive" AND f."IsActive" AND c."IsActive";
+
+CREATE OR REPLACE VIEW "ActiveFeedbackObservation" AS
+SELECT r.*
+FROM "FeedbackObservation" r
+JOIN "Feedback" f ON f."FeedbackId" = r."FeedbackId"
+JOIN "Observation" o ON o."ObservationId" = r."ObservationId"
+WHERE r."IsActive" AND f."IsActive" AND o."IsActive";
+
+CREATE INDEX IF NOT EXISTS ix_feedback_sessionid ON "Feedback" ("SessionId");
+CREATE INDEX IF NOT EXISTS ix_observationcapability_observationid ON "ObservationCapability" ("ObservationId");
+CREATE INDEX IF NOT EXISTS ix_feedbackcapability_feedbackid ON "FeedbackCapability" ("FeedbackId");
+CREATE INDEX IF NOT EXISTS ix_feedbackobservation_feedbackid ON "FeedbackObservation" ("FeedbackId");

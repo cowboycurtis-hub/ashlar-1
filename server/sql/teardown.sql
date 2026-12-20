@@ -1,4 +1,8 @@
 DROP VIEW IF EXISTS "ActiveMissionCapability";
+DROP VIEW IF EXISTS "ActiveObservationCapability";
+DROP VIEW IF EXISTS "ActiveCapabilityPlacement";
+DROP VIEW IF EXISTS "ActiveFeedbackObservation";
+DROP VIEW IF EXISTS "ActiveFeedbackCapability";
 DROP VIEW IF EXISTS "ActiveRiskCapability";
 DROP VIEW IF EXISTS "ActiveRiskComponent";
 DROP VIEW IF EXISTS "ActiveRiskAttribute";
@@ -8,6 +12,15 @@ DROP VIEW IF EXISTS "ActiveProductComponent";
 DROP VIEW IF EXISTS "ActiveProductAttribute";
 
 DROP INDEX IF EXISTS ux_observation_debrief_session;
+DROP INDEX IF EXISTS ux_feedbackobservation_active;
+DROP INDEX IF EXISTS ux_feedbackobservation_logicalentity_active;
+DROP INDEX IF EXISTS ux_feedbackcapability_active;
+DROP INDEX IF EXISTS ux_feedbackcapability_logicalentity_active;
+DROP INDEX IF EXISTS ux_feedback_logicalentity_active;
+DROP INDEX IF EXISTS ux_observationcapability_active;
+DROP INDEX IF EXISTS ux_observationcapability_logicalentity_active;
+DROP INDEX IF EXISTS ux_capabilityplacement_active;
+DROP INDEX IF EXISTS ux_capabilityplacement_logicalentity_active;
 DROP INDEX IF EXISTS ux_missioncapability_active;
 DROP INDEX IF EXISTS ux_riskcapability_active;
 DROP INDEX IF EXISTS ux_riskcomponent_active;
@@ -18,6 +31,10 @@ DROP INDEX IF EXISTS ux_productcomponent_active;
 DROP INDEX IF EXISTS ux_productattribute_active;
 
 DROP INDEX IF EXISTS ix_observation_sessionid;
+DROP INDEX IF EXISTS ix_feedbackobservation_feedbackid;
+DROP INDEX IF EXISTS ix_feedbackcapability_feedbackid;
+DROP INDEX IF EXISTS ix_observationcapability_observationid;
+DROP INDEX IF EXISTS ix_feedback_sessionid;
 DROP INDEX IF EXISTS ix_session_missionid;
 DROP INDEX IF EXISTS ix_missioncapability_capabilityid;
 DROP INDEX IF EXISTS ix_missioncapability_missionid;
@@ -90,6 +107,12 @@ DROP INDEX IF EXISTS ux_component_logicalentity_active;
 DROP INDEX IF EXISTS ux_attribute_logicalentity_active;
 DROP INDEX IF EXISTS ux_product_logicalentity_active;
 
+DROP TABLE IF EXISTS "FeedbackObservation";
+DROP TABLE IF EXISTS "FeedbackCapability";
+DROP TABLE IF EXISTS "Feedback";
+DROP TABLE IF EXISTS "ObservationCapability";
+DROP TABLE IF EXISTS "CapabilityPlacement";
+DROP TABLE IF EXISTS "WorkspaceRevision";
 DROP TABLE IF EXISTS "Observation";
 DROP TABLE IF EXISTS "Session";
 DROP TABLE IF EXISTS "MissionCapability";

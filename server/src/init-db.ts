@@ -81,7 +81,7 @@ async function createSchema(): Promise<void> {
 
     console.log('Plan and Explore database schema initialized.')
     if (seedSql) {
-      console.log('Figma sample data inserted or already present.')
+      console.log('Development fixture data inserted.')
     }
   } finally {
     await pool.end()

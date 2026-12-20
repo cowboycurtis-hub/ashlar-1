@@ -73,14 +73,14 @@ SESSION_SECRET=replace_with_a_long_random_secret
 REACT_APP_API_URL=http://localhost:3000/api
 ```
 
-Initialize the PostgreSQL database and tables:
+Initialize an empty PostgreSQL database and tables:
 ```bash
 npm --prefix server run init-db
 ```
 
-Initialization creates the Plan and Explore schema and configures UTC. It does not seed sample data unless explicitly requested by a managed build target after that target has torn down the existing application schema. The [seed.sql](./server/sql/seed.sql) fixture inserts the Figma sample products and their active Plan relationships, using stable UUIDv4 IDs and complete product, attribute, component, capability, and relationship details. Seed rows use a generated migration-session UUID for audit columns. The fixture intentionally fails on duplicate rows rather than silently skipping them, so an incomplete teardown cannot produce a partial seed. The configured PostgreSQL user must have permission to create databases and tables. UUID primary keys and logical version identifiers are supplied by the application or seed script; normal API audit actor UUIDs are anonymous, signed session-cookie identifiers rather than user records.
+Initialization creates the Plan and Explore schema and configures UTC; it does not insert sample data. The [seed.sql](./server/sql/seed.sql) script is an optional development fixture with fictional sample products, Plan relationships and ACC placements, a Stockroom risk, and Explore releases, missions, sessions, observations, debriefs, and feedback. Run it only through `npm run seed`, which requires explicit database confirmation and tears down/rebuilds the application schema first. Deploy targets never apply fictional sample data. The fixture uses stable UUIDv4 IDs and a generated migration-session UUID for audit columns, and deliberately fails on duplicate rows rather than silently skipping them. The configured PostgreSQL user must have permission to create databases and tables. Normal API audit actor UUIDs are anonymous, signed session-cookie identifiers rather than user records.
 
-The schema includes Plan entities (`Product`, `Attribute`, `Component`, `Capability`, and `Risk`), their seven relationship tables, and Explore entities (`Release`, `Mission`, `MissionCapability`, `Session`, and `Observation`). Optional `ObservationCapability` is not part of this initial schema. `ChangeSource` accepts the union of the categories named by the two model documents (`anonymous`, `client`, `system`, and `migration`).
+The schema includes Plan entities (`Product`, `Attribute`, `Component`, `Capability`, and `Risk`), their relationships and ACC placements, and Explore entities (`Release`, `Mission`, `MissionCapability`, `Session`, `Observation`, and `Feedback`), including capability and observation links. `ChangeSource` accepts the union of the categories named by the two model documents (`anonymous`, `client`, `system`, and `migration`).
 
 Initialization does not automatically migrate rows from the previous lowercase `products` table. Back up or explicitly migrate existing product data before switching an existing database to the new API/schema.
 
@@ -106,7 +106,7 @@ npm run server      # Express server on http://localhost:3000
 
 ## Product workspace
 
-The React workspace uses Tailwind CSS and connects to the Express API through Vite's `/api` proxy. The Products screen supports searching and sorting database-backed products, creating products, and opening a product overview or map. Product attributes, components, and capabilities are loaded from active PostgreSQL relationships and cached in browser `sessionStorage`; additions made in the current prototype remain in that tab's session storage.
+The React workspace uses Tailwind CSS and connects to the Express API through Vite's `/api` proxy. Products, Product Map data, Risk Assessments, Missions, Releases, exploration sessions, observations, debriefs, and feedback are loaded from and saved to PostgreSQL through the Express API. Updates use version checks to prevent overwriting concurrent changes; mission scope changes are reviewed before a new exploration, and session charter snapshots preserve the original scope. Learn is informational content, not business data. `sessionStorage` is used only to remember the selected Product for navigation.
 
 ## Building
 
@@ -122,10 +122,10 @@ The root build runner provides separate targets for building, preparing the data
 | Target | Command | Behavior |
 | --- | --- | --- |
 | Build | `npm run build` | Builds the client and server. |
-| Seed | `npm run seed` | Tears down the application schema, creates a fresh schema, and applies the sample data. Requires `CONFIRM_DB_TEARDOWN` to exactly match `DB_NAME`. |
+| Development fixture | `npm run seed` | Tears down the application schema, creates a fresh schema, and applies fictional sample data. Development only; requires `CONFIRM_DB_TEARDOWN` to exactly match `DB_NAME`. |
 | Stop | `npm run stop` | Stops only the API and web processes launched by this runner. |
 | Remove | `npm run remove` | Stops managed services, tears down the application schema, and removes client/server build output. Requires `CONFIRM_DB_TEARDOWN` to exactly match `DB_NAME`. |
-| Full deployment | `npm run deploy:full` | Builds both apps, tears down and recreates the schema with sample data, then starts the API and production-preview web server. Requires `CONFIRM_DB_TEARDOWN` to exactly match `DB_NAME`. |
+| Full deployment | `npm run deploy:full` | Builds both apps, tears down and recreates an empty schema, then starts the API and production-preview web server. Requires `CONFIRM_DB_TEARDOWN` to exactly match `DB_NAME`. |
 | Lite deployment | `npm run deploy:lite` | Builds both apps, tears down and recreates the schema without sample data, then starts the API and production-preview web server. Requires `CONFIRM_DB_TEARDOWN` to exactly match `DB_NAME`. |
 | Database only | `npm run deploy:db` | Tears down and recreates the schema without sample data; does not build or start web services. Requires `CONFIRM_DB_TEARDOWN` to exactly match `DB_NAME`. |
 | Web only | `npm run deploy:web` | Builds and starts the API and production-preview web server without modifying the database. Requires an already initialized database. |
@@ -148,7 +148,7 @@ The `seed` and database deployment targets stop services managed by the build ru
 - `POST /api/products` - Creates a product from `name`, `description`, and `teamName`.
 - `POST /api/products/:productId/changes` - Creates a new product version from the supplied editable fields and required `rowVersion`. A stale version returns HTTP 409; a missing or invalid version returns HTTP 400.
 
-Product SQL is isolated in `ProductDao`. Product changes and the corresponding versioned relationship rows are applied in one transaction; the prior rows remain in history as inactive. The API assigns each visitor an eight-hour, HttpOnly, SameSite=Lax signed session cookie (Secure in production) and uses its server-generated UUID for audit fields. Mutation bodies cannot set `CreatedBy` or `LastEditedBy`. Other entity and relationship routes in the strategy remain planned, not implemented.
+Product SQL is isolated in `ProductDao`. Product changes and the corresponding versioned relationship rows are applied in one transaction; the prior rows remain in history as inactive. The API assigns each visitor an eight-hour, SameSite=Lax signed session cookie (Secure in production) and validates the session UUID submitted with mutations against that signed cookie before writing audit fields. Mutation bodies cannot set `CreatedBy` or `LastEditedBy`.
 
 ## Technologies
 

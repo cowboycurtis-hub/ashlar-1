@@ -35,7 +35,8 @@ class FakeClient implements ProductDaoClient {
         Name: 'Old name',
         Description: 'Description',
         Owner: 'Team',
-        Status: 'Active'
+        Status: 'Active',
+        CreatedBy: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
       }]
     } else if (text.includes('UPDATE "ProductAttribute"')) {
       rows = [{
@@ -44,6 +45,7 @@ class FakeClient implements ProductDaoClient {
         AttributeId: '20000000-0000-4000-8000-000000000001',
         Priority: 2,
         Rationale: 'Auditability',
+        CreatedBy: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         ChangeReason: null
       }]
     }
@@ -76,14 +78,14 @@ test('changeProduct versions the product and its active relationship in one tran
   const dao = new ProductDao(new FakePool(client))
   const sessionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 
-  const newProductId = await dao.changeProduct(
+  const logicalProductId = await dao.changeProduct(
     '10000000-0000-4000-8000-000000000001',
     { name: 'New name' },
     '7',
     { id: sessionId }
   )
 
-  assert.match(newProductId, /^[0-9a-f-]{36}$/i)
+  assert.equal(logicalProductId, '10000000-0000-4000-8000-000000000001')
   assert.equal(client.queries[0].text, 'BEGIN')
   assert.deepEqual(client.queries[1].values, [
     '10000000-0000-4000-8000-000000000001',
@@ -103,8 +105,9 @@ test('changeProduct versions the product and its active relationship in one tran
   assert.ok(relationshipInsert)
   assert.equal(relationshipInsert.values[1], '50000000-0000-4000-8000-000000000001')
   assert.equal(relationshipInsert.values[2], 2)
-  assert.equal(relationshipInsert.values[3], newProductId)
+  assert.equal(relationshipInsert.values[3], productInsert.values[0])
   assert.equal(relationshipInsert.values[4], '20000000-0000-4000-8000-000000000001')
+  assert.equal(relationshipInsert.values[8], 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
   assert.equal(client.queries[client.queries.length - 1]?.text, 'COMMIT')
   assert.equal(client.released, true)
 })

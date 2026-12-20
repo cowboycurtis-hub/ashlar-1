@@ -284,7 +284,7 @@ async function runTarget(target) {
       break
     case 'deploy-full':
       build()
-      await rebuildDatabase(true)
+      await rebuildDatabase(false)
       await deployWeb()
       break
     case 'deploy-lite':
